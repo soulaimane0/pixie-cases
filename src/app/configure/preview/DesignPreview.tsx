@@ -18,7 +18,7 @@ import { createCheckoutSession } from './actions';
 
 const DesignPreview = ({ configuration }: { configuration: Configuration }) => {
   const router = useRouter();
-  const { user } = useKindeBrowserClient();
+  const { user, isLoading: isLoadingUser } = useKindeBrowserClient();
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
 
   const [showConfetti, setShowConfetti] = useState<boolean>(false);
@@ -39,7 +39,7 @@ const DesignPreview = ({ configuration }: { configuration: Configuration }) => {
     totalPrice += PRODUCT_PRICES.material.polycarbonate;
   if (finish === 'textured') totalPrice += PRODUCT_PRICES.finish.textured;
 
-  const { mutate: createPaymentSession } = useMutation({
+  const { mutate: createPaymentSession, isPending } = useMutation({
     mutationKey: ['get-checkout-session'],
     mutationFn: createCheckoutSession,
     onSuccess: ({ url }) => {
@@ -79,7 +79,10 @@ const DesignPreview = ({ configuration }: { configuration: Configuration }) => {
       <div className='mt-20 flex flex-col items-center md:grid text-sm sm:grid-cols-12 sm:grid-rows-1 sm:gap-x-6 md:gap-x-8 lg:gap-x-12'>
         <div className='md:col-span-4 lg:col-span-3 md:row-span-2 md:row-end-2'>
           <Phone
-            className={cn(`bg-${tw}`, 'max-w-[150px] md:max-w-full')}
+            className={cn(
+              `bg-${tw}`,
+              'max-w-[150px] md:max-w-full rounded-[15%/7.2%]'
+            )}
             imgSrc={configuration.croppedImageUrl!}
           />
         </div>
@@ -156,6 +159,9 @@ const DesignPreview = ({ configuration }: { configuration: Configuration }) => {
             <div className='mt-8 flex justify-end pb-12'>
               <Button
                 onClick={() => handleCheckout()}
+                isLoading={isPending}
+                disabled={isPending || !!isLoadingUser}
+                loadingText='Redirecting'
                 className='px-4 sm:px-6 lg:px-8'
               >
                 Check out <ArrowRight className='h-4 w-4 ml-1.5 inline' />

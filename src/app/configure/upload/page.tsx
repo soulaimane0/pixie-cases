@@ -24,6 +24,10 @@ const Page = () => {
     onUploadProgress(p) {
       setUploadProgress(p);
     },
+    onUploadError() {
+      setUploadProgress(0);
+      toast.error('Upload failed. Please use an image under 4MB and try again.');
+    },
   });
 
   const onDropRejected = (rejectedFiles: FileRejection[]) => {
@@ -112,7 +116,7 @@ const Page = () => {
               </div>
 
               {isPending ? null : (
-                <p className='text-xs text-zinc-500'>PNG, JPG, JPEG</p>
+                <p className='text-xs text-zinc-500'>PNG, JPG, JPEG up to 4MB</p>
               )}
             </div>
           )}

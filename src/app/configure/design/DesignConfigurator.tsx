@@ -30,7 +30,7 @@ import { useMutation } from '@tanstack/react-query';
 import { ArrowRight, Check, ChevronsUpDown } from 'lucide-react';
 import NextImage from 'next/image';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Rnd } from 'react-rnd';
 import { toast } from 'sonner';
 import { saveConfig as _saveConfig, SaveConfigArgs } from './actions';
@@ -74,76 +74,100 @@ const DesignConfigurator = ({
   });
 
   const [renderedDimension, setRenderedDimension] = useState({
-    width: imageDimensions.width / 4,
-    height: imageDimensions.height / 4,
+    width: 0,
+    height: 0,
   });
 
   const [renderedPosition, setRenderedPosition] = useState({
-    x: 150,
-    y: 205,
+    x: 0,
+    y: 0,
   });
 
   const phoneCaseRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  // Start with the image centred on the case and just large enough to cover it
+  useLayoutEffect(() => {
+    const phoneCase = phoneCaseRef.current!.getBoundingClientRect();
+    const container = containerRef.current!.getBoundingClientRect();
+
+    const scale = Math.max(
+      phoneCase.width / imageDimensions.width,
+      phoneCase.height / imageDimensions.height
+    );
+    const width = Math.ceil(imageDimensions.width * scale);
+    const height = Math.ceil(imageDimensions.height * scale);
+
+    setRenderedDimension({ width, height });
+    setRenderedPosition({
+      x: phoneCase.left - container.left + (phoneCase.width - width) / 2,
+      y: phoneCase.top - container.top + (phoneCase.height - height) / 2,
+    });
+  }, [imageDimensions.width, imageDimensions.height]);
+
   const { startUpload } = useUploadThing('imageUploader');
 
   async function saveConfiguration() {
-    try {
-      const {
-        left: caseLeft,
-        top: caseTop,
-        width,
-        height,
-      } = phoneCaseRef.current!.getBoundingClientRect();
+    const {
+      left: caseLeft,
+      top: caseTop,
+      width,
+      height,
+    } = phoneCaseRef.current!.getBoundingClientRect();
 
-      const { left: containerLeft, top: containerTop } =
-        containerRef.current!.getBoundingClientRect();
+    const { left: containerLeft, top: containerTop } =
+      containerRef.current!.getBoundingClientRect();
 
-      const leftOffset = caseLeft - containerLeft;
-      const topOffset = caseTop - containerTop;
+    const leftOffset = caseLeft - containerLeft;
+    const topOffset = caseTop - containerTop;
 
-      const actualX = renderedPosition.x - leftOffset;
-      const actualY = renderedPosition.y - topOffset;
+    const actualX = renderedPosition.x - leftOffset;
+    const actualY = renderedPosition.y - topOffset;
 
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
+    const userImage = new Image();
+    userImage.crossOrigin = 'anonymous';
+    userImage.src = imageUrl;
+    await userImage.decode();
 
-      const userImage = new Image();
-      userImage.crossOrigin = 'anonymous';
-      userImage.src = imageUrl;
-      await new Promise((resolve) => (userImage.onload = resolve));
-
-      ctx?.drawImage(
+    const file = await renderCroppedImage(width, height, (ctx) =>
+      ctx.drawImage(
         userImage,
         actualX,
         actualY,
         renderedDimension.width,
         renderedDimension.height
-      );
+      )
+    );
 
-      const base64 = canvas.toDataURL();
-      const base64Data = base64.split(',')[1];
-
-      const blob = base64ToBlob(base64Data, 'image/png');
-      const file = new File([blob], 'filename.png', { type: 'image/png' });
-
-      await startUpload([file], { configId });
-    } catch (err) {
-      toast.error('There was a problem saving your config, please try again.');
-    }
+    const uploaded = await startUpload([file], { configId });
+    if (!uploaded) throw new Error('Upload of the cropped image failed');
   }
 
-  function base64ToBlob(base64: string, mimeType: string) {
-    const byteCharacters = atob(base64);
-    const byteNumbers = new Array(byteCharacters.length);
-    for (let i = 0; i < byteCharacters.length; i++) {
-      byteNumbers[i] = byteCharacters.charCodeAt(i);
+  // Export above screen resolution so the case stays sharp, stepping down if the
+  // PNG would exceed the 4MB upload limit
+  async function renderCroppedImage(
+    width: number,
+    height: number,
+    draw: (ctx: CanvasRenderingContext2D) => void
+  ) {
+    for (const scale of [4, 3, 2, 1]) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width * scale;
+      canvas.height = height * scale;
+      const ctx = canvas.getContext('2d')!;
+      ctx.scale(scale, scale);
+      draw(ctx);
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/png')
+      );
+
+      if (blob && blob.size <= 4 * 1024 * 1024) {
+        return new File([blob], 'filename.png', { type: 'image/png' });
+      }
     }
-    const byteArray = new Uint8Array(byteNumbers);
-    return new Blob([byteArray], { type: mimeType });
+
+    throw new Error('Cropped image is too large to upload');
   }
 
   return (
@@ -175,12 +199,8 @@ const DesignConfigurator = ({
         </div>
 
         <Rnd
-          default={{
-            x: 150,
-            y: 205,
-            height: imageDimensions.height / 4,
-            width: imageDimensions.width / 4,
-          }}
+          size={renderedDimension}
+          position={renderedPosition}
           onResizeStop={(_, __, ref, ___, { x, y }) => {
             setRenderedDimension({
               height: parseInt(ref.style.height.slice(0, -2)),
@@ -217,18 +237,18 @@ const DesignConfigurator = ({
         <ScrollArea className='relative flex-1 overflow-auto'>
           <div
             aria-hidden='true'
-            className='absolute z-10 inset-x-0 bottom-0 h-12 bg-gradient-to-t from-white pointer-events-none'
+            className='absolute z-10 inset-x-0 bottom-0 h-6 bg-gradient-to-t from-white pointer-events-none'
           />
 
-          <div className='px-8 pb-12 pt-8'>
-            <h2 className='tracking-tight font-bold text-3xl'>
+          <div className='px-8 pb-6 pt-4'>
+            <h2 className='tracking-tight font-bold text-2xl'>
               Customize your case
             </h2>
 
-            <div className='w-full h-px bg-zinc-200 my-6' />
+            <div className='w-full h-px bg-zinc-200 my-3' />
 
-            <div className='relative mt-4 h-full flex flex-col justify-between'>
-              <div className='flex flex-col gap-6'>
+            <div className='relative h-full flex flex-col justify-between'>
+              <div className='flex flex-col gap-3'>
                 <RadioGroup
                   value={options.color}
                   onChange={(val) => {
@@ -239,7 +259,7 @@ const DesignConfigurator = ({
                   }}
                 >
                   <Label>Color: {options.color.label}</Label>
-                  <div className='mt-3 flex items-center space-x-3'>
+                  <div className='mt-2 flex items-center space-x-3'>
                     {COLORS.map((color) => (
                       <Radio
                         key={color.label}
@@ -264,7 +284,7 @@ const DesignConfigurator = ({
                   </div>
                 </RadioGroup>
 
-                <div className='relative flex flex-col gap-3 w-full'>
+                <div className='relative flex flex-col gap-2 w-full'>
                   <Label>Model</Label>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -322,14 +342,14 @@ const DesignConfigurator = ({
                       <Label>
                         {name.slice(0, 1).toUpperCase() + name.slice(1)}
                       </Label>
-                      <div className='mt-3 space-y-4'>
+                      <div className='mt-2 grid grid-cols-2 gap-3'>
                         {selectableOptions.map((option) => (
                           <Radio
                             key={option.value}
                             value={option}
                             className={({ checked }) =>
                               cn(
-                                'relative block cursor-pointer rounded-lg bg-white px-6 py-4 shadow-sm border-2 border-zinc-200 focus:outline-none ring-0 focus:ring-0 outline-none sm:flex sm:justify-between',
+                                'relative flex flex-col justify-between gap-1 cursor-pointer rounded-lg bg-white px-3 py-2.5 shadow-sm border-2 border-zinc-200 focus:outline-none ring-0 focus:ring-0 outline-none',
                                 {
                                   'border-primary': checked,
                                 }
@@ -348,9 +368,9 @@ const DesignConfigurator = ({
                                 {option.description ? (
                                   <RadioDescription
                                     as='span'
-                                    className='text-gray-500'
+                                    className='text-xs text-gray-500'
                                   >
-                                    <span className='block sm:inline'>
+                                    <span className='block'>
                                       {option.description}
                                     </span>
                                   </RadioDescription>
@@ -360,7 +380,7 @@ const DesignConfigurator = ({
 
                             <RadioDescription
                               as='span'
-                              className='mt-2 flex text-sm sm:ml-4 sm:mt-0 sm:flex-col sm:text-right'
+                              className='text-sm'
                             >
                               <span className='font-medium text-gray-900'>
                                 {formatPrice(option.price / 100)}

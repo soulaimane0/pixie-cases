@@ -12,8 +12,10 @@ const ThankYou = () => {
   const orderId = searchParams.get('orderId') || '';
 
   const { data } = useQuery({
-    queryKey: ['get-payment-status'],
+    queryKey: ['get-payment-status', orderId],
     queryFn: async () => await getPaymentStatus({ orderId }),
+    // Keep checking until the Stripe webhook has marked the order as paid
+    refetchInterval: (query) => (query.state.data === false ? 1500 : false),
     retry: true,
     retryDelay: 500,
   });
@@ -47,7 +49,7 @@ const ThankYou = () => {
 
   return (
     <div className='bg-white'>
-      <div className='mx-auto max-w-3xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8'>
+      <div className='mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8'>
         <div className='max-w-xl'>
           <p className='text-base font-medium text-primary'>Thank you!</p>
           <h1 className='mt-2 text-4xl font-bold tracking-tight sm:text-5xl'>
@@ -57,21 +59,21 @@ const ThankYou = () => {
             We've received your order and are now processing it.
           </p>
 
-          <div className='mt-12 text-sm font-medium'>
+          <div className='mt-6 text-sm font-medium'>
             <p className='text-zinc-900'>Order number</p>
             <p className='mt-2 text-zinc-500'>{orderId}</p>
           </div>
         </div>
 
-        <div className='mt-10 border-t border-zinc-200'>
-          <div className='mt-10 flex flex-auto flex-col'>
+        <div className='mt-6 border-t border-zinc-200'>
+          <div className='mt-6 flex flex-auto flex-col'>
             <h4 className='font-semibold text-zinc-900'>
               You made a great choice!
             </h4>
             <p className='mt-2 text-sm text-zinc-600'>
               We at PixieCases believe that a phone case doesn't only need to
               look good, but also last you for the years to come. We offer a
-              5-year print guarantee: If you case isn't of the highest quality,
+              5-year print guarantee: If your case isn't of the highest quality,
               we'll replace it for free.
             </p>
           </div>

@@ -22,9 +22,16 @@ export const createCheckoutSession = async ({
   const { getUser } = getKindeServerSession();
   const user = await getUser();
 
-  if (!user) {
+  if (!user?.id || !user.email) {
     throw new Error('You need to be logged in');
   }
+
+  // Logging in from the navbar can skip /auth-callback, which creates the user
+  await db.user.upsert({
+    where: { id: user.id },
+    update: {},
+    create: { id: user.id, email: user.email },
+  });
 
   const { finish, material } = configuration;
 
@@ -39,13 +46,16 @@ export const createCheckoutSession = async ({
     where: {
       userId: user.id,
       configurationId: configuration.id,
+      isPaid: false,
     },
   });
 
-  console.log(user.id, configuration.id);
-
   if (existingOrder) {
-    order = existingOrder;
+    // The options may have changed since the order was first created
+    order = await db.order.update({
+      where: { id: existingOrder.id },
+      data: { amount: price / 100 },
+    });
   } else {
     order = await db.order.create({
       data: {
@@ -58,7 +68,7 @@ export const createCheckoutSession = async ({
 
   const product = await stripe.products.create({
     name: 'Custom iPhone Case',
-    images: [configuration.imageUrl],
+    images: [configuration.croppedImageUrl ?? configuration.imageUrl],
     default_price_data: {
       currency: 'USD',
       unit_amount: price,
