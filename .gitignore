@@ -32,6 +32,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# saved login session for scripts/screenshots.ts
+/.auth/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
